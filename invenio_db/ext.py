@@ -24,7 +24,7 @@ from sqlalchemy_utils.functions import get_class_by_table
 
 from .cli import db as db_cmd
 from .shared import db
-from .utils import versioning_models_registered
+from .utils import _track_writes, versioning_models_registered
 
 logger = logging.getLogger(__name__)
 
@@ -189,6 +189,7 @@ class InvenioDB(object):
         # Initialize Flask-SQLAlchemy extension.
         database = kwargs.get("db", db)
         database.init_app(app)
+        _track_writes(database)
 
         # Initialize versioning support.
         self.init_versioning(app, database, kwargs.get("versioning_manager"))

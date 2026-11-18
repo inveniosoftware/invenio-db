@@ -6,12 +6,13 @@
 
 """Invenio-DB utility functions."""
 
+from contextlib import contextmanager
 from functools import partial
 
 from alembic import op
 from alembic.migration import MigrationContext
 from flask import current_app
-from sqlalchemy import inspect
+from sqlalchemy import event, inspect
 
 from .proxies import current_db
 from .shared import db as _db
@@ -59,6 +60,115 @@ def rebuild_encrypted_properties(old_key, model, properties, db=_db):
         update_values = dict(zip(properties, old_entries))
         model.query.filter_by(**primary_key_fields).update(update_values)
     db.session.commit()
+
+
+_HAS_WRITTEN = "invenio_db.has_written"
+
+
+@contextmanager
+def read_only_session(db=_db):
+    """Run the session's queries in autocommit mode for the duration of the block.
+
+    In autocommit mode the database commits every statement on its own, so a
+    long loop of reads doesn't keep one transaction open the whole time.
+
+    If the session already has a transaction that has only read data, it is
+    rolled back first. If code in the block commits or rolls back, autocommit
+    stops there and the rest of the block runs in a normal transaction.
+
+    It raises ``RuntimeError`` in these cases:
+
+    * the session's transaction already has writes, flushed or not
+    * the session is inside a savepoint (``begin_nested()``)
+    * code in the block flushes, including an autoflush of a changed object
+    * code in the block runs an ORM insert, update or delete
+    * code in the block locks rows with ``with_for_update``, because the
+      lock would be released right after the statement
+    * code in the block streams results with ``yield_per`` or
+      ``stream_results``, because streaming needs an open transaction
+
+    Writes through raw SQL (``text()``) are not checked.
+    """
+    # db.session is a Flask-SQLAlchemy proxy that forwards most calls, like
+    # commit(), to the current Session, but not in_transaction(). Calling
+    # db.session() returns that Session, which has the methods used below.
+    session = db.session()
+    if session.in_nested_transaction():
+        # A savepoint without writes would pass the write check below, but
+        # rolling back would still end the caller's transaction and break their
+        # begin_nested(). This applies to PostgreSQL as well.
+        raise RuntimeError("read_only_session() can't run inside a savepoint.")
+    if session.in_transaction():
+        # Rolling back a transaction that has only read loses nothing
+        if _has_writes(session):
+            raise RuntimeError(
+                "read_only_session() can't roll back a transaction that has writes."
+            )
+        session.rollback()
+
+    def refuse_flush(session, flush_context, instances):
+        raise RuntimeError("read_only_session() doesn't allow writes.")
+
+    def refuse_execute(state):
+        if state.is_insert or state.is_update or state.is_delete:
+            raise RuntimeError("read_only_session() doesn't allow writes.")
+        # In autocommit the lock is released right after the statement
+        if state.is_select and state.statement._for_update_arg is not None:
+            raise RuntimeError("read_only_session() doesn't allow row locks.")
+        # Streaming uses a server-side cursor, which needs an open transaction.
+        # PostgreSQL refuses it in autocommit. Refusing it on every database
+        # means tests on SQLite catch it too.
+        options = state.execution_options
+        if options.get("yield_per") or options.get("stream_results"):
+            raise RuntimeError("read_only_session() doesn't allow streaming.")
+
+    session.connection(execution_options={"isolation_level": "AUTOCOMMIT"})
+    event.listen(session, "before_flush", refuse_flush)
+    event.listen(session, "do_orm_execute", refuse_execute)
+    try:
+        yield session
+    finally:
+        event.remove(session, "before_flush", refuse_flush)
+        event.remove(session, "do_orm_execute", refuse_execute)
+        # Roll back instead of closing, so objects the caller loaded stay in
+        # the session. Returning the connection to the pool resets its
+        # isolation level.
+        session.rollback()
+
+
+def _has_writes(session):
+    """Return whether the session's transaction has writes, flushed or not."""
+    if session.new or session.dirty or session.deleted:
+        return True
+    return bool(session.info.get(_HAS_WRITTEN))
+
+
+def _track_writes(db):
+    """Record writes so read_only_session() can check for them."""
+    for name, listener in (
+        ("after_flush", _mark_flush),
+        ("do_orm_execute", _mark_execute),
+        ("after_transaction_end", _clear_writes),
+    ):
+        if not event.contains(db.session, name, listener):
+            event.listen(db.session, name, listener)
+
+
+def _mark_flush(session, flush_context):
+    """Mark the transaction as having written."""
+    session.info[_HAS_WRITTEN] = True
+
+
+def _mark_execute(state):
+    """Mark the transaction as having written if it runs ORM DML."""
+    if state.is_insert or state.is_update or state.is_delete:
+        state.session.info[_HAS_WRITTEN] = True
+
+
+def _clear_writes(session, transaction):
+    """Clear the mark when the outermost transaction ends."""
+    if transaction.parent is None:
+        session.info.pop(_HAS_WRITTEN, None)
 
 
 def create_alembic_version_table():
