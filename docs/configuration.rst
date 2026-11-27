@@ -53,10 +53,11 @@ packages.
 .. data:: DB_READ_ONLY_SESSION_SUPPORT
 
    Enables read-only sessions through
-   ``invenio_db.utils.read_only_session()``, including session events that
-   record writes, which the function checks before it rolls back an open
-   transaction. When disabled, ``read_only_session()`` runs its block in the
-   normal transaction, without autocommit or checks. Defaults to ``False``.
+   ``invenio_db.utils.read_only_session()``. On databases other than
+   PostgreSQL it also registers session events that record writes, which the
+   function checks before it rolls back an open transaction. When disabled,
+   ``read_only_session()`` runs its block in the normal transaction, without
+   autocommit or checks. Defaults to ``False``.
 
 
 .. data:: ALEMBIC
