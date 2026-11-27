@@ -190,7 +190,9 @@ class InvenioDB(object):
         database = kwargs.get("db", db)
         database.init_app(app)
         app.config.setdefault("DB_READ_ONLY_SESSION_SUPPORT", False)
-        if app.config["DB_READ_ONLY_SESSION_SUPPORT"]:
+        # On PostgreSQL, _has_writes() asks the database whether the
+        # transaction wrote, so only other databases need the listeners
+        if app.config["DB_READ_ONLY_SESSION_SUPPORT"] and not is_postgres:
             _track_writes(database)
 
         # Initialize versioning support.

@@ -12,7 +12,7 @@ from functools import partial
 from alembic import op
 from alembic.migration import MigrationContext
 from flask import current_app
-from sqlalchemy import event, inspect
+from sqlalchemy import event, inspect, text
 
 from .proxies import current_db
 from .shared import db as _db
@@ -147,6 +147,12 @@ def _has_writes(session):
     """Return whether the session's transaction has writes, flushed or not."""
     if session.new or session.dirty or session.deleted:
         return True
+    connection = session.connection()
+    if connection.dialect.name == "postgresql":
+        # PostgreSQL assigns a transaction ID on the first write or row lock.
+        # This also catches raw SQL writes, which the session events miss.
+        query = text("SELECT txid_current_if_assigned()")
+        return connection.execute(query).scalar() is not None
     return bool(session.info.get(_HAS_WRITTEN))
 
 

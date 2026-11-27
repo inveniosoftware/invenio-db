@@ -291,3 +291,27 @@ def test_read_only_session_disabled(db, app):
         finally:
             db.session.rollback()
             db.drop_all()
+
+
+@requires_postgresql
+def test_read_only_session_raw_write(db, app):
+    """Refuse to roll back a transaction with raw SQL writes on PostgreSQL."""
+    app.config["DB_READ_ONLY_SESSION_SUPPORT"] = True
+
+    class ReadOnlyDemo(db.Model):
+        __tablename__ = "read_only_demo"
+        pk = db.Column(sa.Integer, primary_key=True)
+
+    InvenioDB(app, entry_point_group=False, db=db)
+
+    with app.app_context():
+        db.create_all()
+        try:
+            db.session.execute(sa.text("INSERT INTO read_only_demo VALUES (1)"))
+            with pytest.raises(RuntimeError):
+                with read_only_session(db):
+                    pass
+            assert db.session.query(ReadOnlyDemo).count() == 1
+        finally:
+            db.session.rollback()
+            db.drop_all()
