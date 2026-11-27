@@ -189,7 +189,9 @@ class InvenioDB(object):
         # Initialize Flask-SQLAlchemy extension.
         database = kwargs.get("db", db)
         database.init_app(app)
-        _track_writes(database)
+        app.config.setdefault("DB_READ_ONLY_SESSION_SUPPORT", False)
+        if app.config["DB_READ_ONLY_SESSION_SUPPORT"]:
+            _track_writes(database)
 
         # Initialize versioning support.
         self.init_versioning(app, database, kwargs.get("versioning_manager"))

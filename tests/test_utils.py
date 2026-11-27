@@ -105,6 +105,7 @@ def test_read_only_session(db, app):
         __tablename__ = "read_only_demo"
         pk = db.Column(sa.Integer, primary_key=True)
 
+    app.config["DB_READ_ONLY_SESSION_SUPPORT"] = True
     InvenioDB(app, entry_point_group=False, db=db)
 
     with app.app_context():
@@ -135,6 +136,7 @@ def test_read_only_session_releases_locks(db, app):
         __tablename__ = "read_only_demo"
         pk = db.Column(sa.Integer, primary_key=True)
 
+    app.config["DB_READ_ONLY_SESSION_SUPPORT"] = True
     InvenioDB(app, entry_point_group=False, db=db)
 
     with app.app_context():
@@ -162,6 +164,7 @@ def test_read_only_session_open_transaction(db, app):
         __tablename__ = "read_only_demo"
         pk = db.Column(sa.Integer, primary_key=True)
 
+    app.config["DB_READ_ONLY_SESSION_SUPPORT"] = True
     InvenioDB(app, entry_point_group=False, db=db)
 
     with app.app_context():
@@ -243,6 +246,7 @@ def test_read_only_session_refuses_writes(db, app, write):
         __tablename__ = "read_only_demo"
         pk = db.Column(sa.Integer, primary_key=True)
 
+    app.config["DB_READ_ONLY_SESSION_SUPPORT"] = True
     InvenioDB(app, entry_point_group=False, db=db)
 
     with app.app_context():
@@ -258,6 +262,32 @@ def test_read_only_session_refuses_writes(db, app, write):
             with db.engine.connect() as conn:
                 rows = conn.execute(sa.text("SELECT pk FROM read_only_demo"))
                 assert rows.scalars().all() == [1]
+        finally:
+            db.session.rollback()
+            db.drop_all()
+
+
+def test_read_only_session_disabled(db, app):
+    """Run the block in the normal transaction when not enabled."""
+
+    class ReadOnlyDemo(db.Model):
+        __tablename__ = "read_only_demo"
+        pk = db.Column(sa.Integer, primary_key=True)
+
+    InvenioDB(app, entry_point_group=False, db=db)
+
+    with app.app_context():
+        db.create_all()
+        try:
+            db.session.add(ReadOnlyDemo(pk=1))
+            db.session.flush()
+            with read_only_session(db) as session:
+                session.add(ReadOnlyDemo(pk=2))
+                session.flush()
+
+            # Neither write was committed, so the caller's rollback removes both
+            db.session.rollback()
+            assert db.session.query(ReadOnlyDemo).count() == 0
         finally:
             db.session.rollback()
             db.drop_all()

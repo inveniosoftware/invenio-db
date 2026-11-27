@@ -88,11 +88,18 @@ def read_only_session(db=_db):
       ``stream_results``, because streaming needs an open transaction
 
     Writes through raw SQL (``text()``) are not checked.
+
+    When ``DB_READ_ONLY_SESSION_SUPPORT`` is off, the block runs in the
+    session's normal transaction and none of the above applies.
     """
     # db.session is a Flask-SQLAlchemy proxy that forwards most calls, like
     # commit(), to the current Session, but not in_transaction(). Calling
     # db.session() returns that Session, which has the methods used below.
     session = db.session()
+    if not current_app.config["DB_READ_ONLY_SESSION_SUPPORT"]:
+        yield session
+        return
+
     if session.in_nested_transaction():
         # A savepoint without writes would pass the write check below, but
         # rolling back would still end the caller's transaction and break their
