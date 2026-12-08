@@ -88,7 +88,7 @@ version locations is assembled from ``invenio_db.alembic`` entry point group.
 from .ext import InvenioDB
 from .shared import db
 
-__version__ = "2.7.0"
+__version__ = "2.7.1"
 
 __all__ = (
     "__version__",
