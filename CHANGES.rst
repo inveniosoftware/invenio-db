@@ -7,6 +7,11 @@
 Changes
 =======
 
+Version v2.7.1 (released 2026-12-08)
+
+- build: bump min required Python to 3.11
+- fix: ChoiceType rendering in alembic migrations
+
 Version v2.7.0 (released 2026-11-24)
 
 - feat(session): allow configuring session bind behavior
