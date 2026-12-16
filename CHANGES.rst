@@ -7,6 +7,12 @@
 Changes
 =======
 
+Version v2.8.0 (released 2026-12-16)
+
+- perf(utils): skip write tracking on PostgreSQL
+- feat(utils): make read_only_session support opt-in
+- feat(utils): add read_only_session context manager
+
 Version v2.7.1 (released 2026-12-08)
 
 - build: bump min required Python to 3.11
